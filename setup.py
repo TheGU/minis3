@@ -3,10 +3,7 @@ from __future__ import absolute_import, division, print_function, unicode_litera
 
 import sys
 
-try:
-    from setuptools import setup
-except ImportError:
-    from distutils.core import setup
+from setuptools import setup, find_packages
 
 install_requires = ["requests >= 1.2.0"]
 if sys.version_info < (3, 2):
@@ -22,7 +19,7 @@ setup(
     author="Pattapong Jantarach",
     author_email="me@pattapongj.com",
     url="https://github.com/TheGU/minis3/",
-    packages=["minis3"],
+    packages=find_packages(exclude=["tests"]),
     license="MIT",
     classifiers=[
         # make sure to use :: Python *and* :: Python :: 3 so
