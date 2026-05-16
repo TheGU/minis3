@@ -31,6 +31,7 @@ class Base(object):
         verify=True,
         signature_version="s3v4",
         path_style=False,
+        session_token=None,
     ):
         """
         Creates a new S3 connection
@@ -50,7 +51,10 @@ class Base(object):
               Defaults to 's3v4' (Signature Version 4). Use 's3' for legacy v2.
             - path_style        (Optional) Use path-style URLs instead of virtual
               host-style. Defaults to False (virtual host-style).
-              Set to True for MinIO and other S3-compatible services."""
+              Set to True for MinIO and other S3-compatible services.
+            - session_token     (Optional) AWS session token for temporary
+              credentials (STS). Will be included as the
+              ``x-amz-security-token`` header on every request."""
         self.default_bucket = default_bucket
         self.path_style = path_style
         self.auth = S3Auth(
@@ -58,6 +62,7 @@ class Base(object):
             secret_key,
             signature_version=signature_version,
             endpoint=endpoint,
+            session_token=session_token,
         )
         self.tls = tls
         self.endpoint = endpoint

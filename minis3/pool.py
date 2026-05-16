@@ -15,6 +15,7 @@ class Pool(Base):
         tls=False,
         endpoint="s3.amazonaws.com",
         size=5,
+        session_token=None,
     ):
         """
         Create a new pool.
@@ -30,6 +31,8 @@ class Pool(Base):
             - endpoint          (Optional) Sets the s3 endpoint.
             - size              (Optional) The maximum number of worker threads
               to use (Defaults to 5)
+            - session_token     (Optional) AWS session token for temporary
+              credentials (STS).
 
         Notes:
             - The pool uses the concurrent.futures library to implement the
@@ -45,6 +48,7 @@ class Pool(Base):
             tls=tls,
             default_bucket=default_bucket,
             endpoint=endpoint,
+            session_token=session_token,
         )
 
         # Setup the executor

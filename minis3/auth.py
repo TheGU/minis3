@@ -52,6 +52,7 @@ class S3Auth(AuthBase):
         secret_key,
         signature_version="s3v4",
         endpoint="s3.amazonaws.com",
+        session_token=None,
     ):
         """
         Initialize the S3 authenticator.
@@ -61,6 +62,10 @@ class S3Auth(AuthBase):
             secret_key (str): Your S3 secret key
             signature_version (str): 's3v4' for Version 4 (default) or 's3' for Version 2
             endpoint (str): S3 endpoint hostname
+            session_token (str, optional): AWS session token for temporary
+                credentials (STS). When provided, the ``x-amz-security-token``
+                header will be included in every request and signed as part of
+                the canonical headers.
 
         Raises:
             ValueError: If an unsupported signature version is specified
@@ -69,6 +74,7 @@ class S3Auth(AuthBase):
         self.secret_key = secret_key
         self.signature_version = signature_version
         self.endpoint = endpoint
+        self.session_token = session_token
 
         # Initialize the appropriate signature implementation
         if signature_version == "s3v4":
@@ -131,6 +137,10 @@ class S3Auth(AuthBase):
             parsed = urlparse(request.url)
             request.headers["Host"] = parsed.netloc
 
+        # Add x-amz-security-token for temporary credentials (STS)
+        if self.session_token is not None:
+            request.headers["x-amz-security-token"] = str(self.session_token)
+
     @property
     def region(self):
         """
@@ -145,12 +155,16 @@ class S3Auth(AuthBase):
 
     def __repr__(self):
         """String representation of the authenticator."""
-        return "<S3Auth access_key={0} signature_version={1} endpoint={2}>".format(
-            (
+        parts = [
+            "S3Auth",
+            "access_key={0}".format(
                 self.access_key[:8] + "..."
                 if len(self.access_key) > 8
                 else self.access_key
             ),
-            self.signature_version,
-            self.endpoint,
-        )
+            "signature_version={0}".format(self.signature_version),
+            "endpoint={0}".format(self.endpoint),
+        ]
+        if self.session_token is not None:
+            parts.append("session_token=***")
+        return "<{0}>".format(" ".join(parts))
