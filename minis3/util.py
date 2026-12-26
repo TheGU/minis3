@@ -1,13 +1,8 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 import os
 
 
 def stringify(s):
-    """In Py3k, unicode are strings, so we mustn't encode it.
-    However it is necessary in Python 2.x, since Unicode strings are
-    unicode, not str."""
+    """Keep the legacy str/bytes conversion for callers of this helper."""
     if not isinstance(s, (str, bytes)):
         s = str(s).encode("utf-8")
     return s

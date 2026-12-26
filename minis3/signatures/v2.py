@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.signatures.v2
 ~~~~~~~~~~~~~~~~~~~~
@@ -9,18 +8,11 @@ This is the legacy signature method, mainly used for compatibility
 with older S3-compatible services.
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 import base64
 import hashlib
 import hmac
 import re
-
-# Python 2/3 support
-try:
-    from urlparse import urlparse
-except ImportError:
-    from urllib.parse import urlparse
+from urllib.parse import urlparse
 
 from ..util import stringify
 from .base import BaseSignature

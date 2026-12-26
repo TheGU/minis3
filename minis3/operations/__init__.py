@@ -1,168 +1,97 @@
-# -*- coding: utf-8 -*-
-"""
-minis3.operations.base
-~~~~~~~~~~~~~~~~~~~~~~
+"""S3 request transport and URL construction."""
 
-Base classes for S3 request implementations.
-"""
-
-from __future__ import absolute_import, division, print_function, unicode_literals
+import re
+from urllib.parse import quote, urlencode
 
 import requests
+from defusedxml import ElementTree
 
-from ..util import stringify
+
+def check_embedded_error(response):
+    """S3 can return HTTP 200 with an Error document for copy or completion."""
+    if response.content:
+        root = ElementTree.fromstring(response.content.lstrip(), forbid_dtd=True)
+        if root.tag.split("}")[-1] == "Error":
+            code = root.findtext("{*}Code") or "S3 error"
+            message = root.findtext("{*}Message") or "Operation failed"
+            raise requests.HTTPError(f"{code}: {message}", response=response)
+    return response
 
 
-class S3Request(object):
-    """
-    Base class for all S3 requests.
+def validate_bucket(bucket):
+    if isinstance(bucket, bytes):
+        bucket = bucket.decode("utf-8")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*", bucket):
+        raise ValueError("Invalid S3 bucket name")
+    return bucket
 
-    Handles common functionality like URL generation, authentication,
-    and basic request setup that all S3 operations need.
 
-    Args:
-        conn: The S3 connection object
-        params (dict, optional): Query parameters to add to the request URL
-    """
+def encode_key(key):
+    """Escape literal keys once. Requests would otherwise normalize dot segments."""
+    if isinstance(key, bytes):
+        key = key.decode("utf-8")
+    if any(segment in {".", ".."} for segment in key.split("/")):
+        raise ValueError("Relative path segments are not supported in S3 keys")
+    return quote(key, safe="/")
 
+
+class S3Request:
     def __init__(self, conn, params=None):
-        """
-        Initialize the S3 request.
-
-        Args:
-            conn: The connection object with auth, endpoint, etc.            params (dict, optional): URL query parameters
-        """
         self.auth = conn.auth
         self.tls = conn.tls
         self.endpoint = conn.endpoint
-        self.path_style = getattr(
-            conn, "path_style", False
-        )  # Support for path-style URLs
+        self.path_style = getattr(conn, "path_style", False)
         self.verify = conn.verify
+        self.timeout = getattr(conn, "timeout", (5, 60))
         self.params = params or {}
 
     def bucket_url(self, key, bucket):
-        """
-        Generate the complete URL for an S3 request.
-
-        Constructs URLs in the format: protocol://bucket.endpoint/key?params
-
-        Args:
-            key (str): The S3 object key (can be empty for bucket operations)
-            bucket (str): The S3 bucket name
-
-        Returns:
-            str: Complete URL for the S3 request
-
-        Examples:
-            >>> request.bucket_url('my-file.txt', 'my-bucket')
-            'https://my-bucket.s3.amazonaws.com/my-file.txt'
-              >>> request.bucket_url('', 'my-bucket')  # Bucket operation
-            'https://my-bucket.s3.amazonaws.com/'
-        """
+        """Build a path-style or virtual-hosted S3 URL from a raw object key."""
+        bucket = validate_bucket(bucket)
         protocol = "https" if self.tls else "http"
-        key = stringify(key)
-        bucket = stringify(bucket)
-
-        # Ensure we have proper strings for URL operations
-        if hasattr(key, "decode"):  # bytes object
-            key = key.decode("utf-8")
-        if hasattr(bucket, "decode"):  # bytes object
-            bucket = bucket.decode("utf-8")
-
-        # Convert to string if needed
-        key = str(key) if key else ""
-        bucket = str(bucket) if bucket else ""
-
-        # Support both URL styles based on connection configuration
         if self.path_style:
-            # Path-style: http://endpoint/bucket/key (for MinIO, etc.)
-            url = "{0}://{1}/{2}/{3}".format(
-                protocol, self.endpoint, bucket, key.lstrip("/")
-            )
+            base = f"{protocol}://{self.endpoint}/{bucket}/"
         else:
-            # Virtual host-style: http://bucket.endpoint/key (default AWS style)
-            url = "{0}://{1}.{2}/{3}".format(
-                protocol, bucket, self.endpoint, key.lstrip("/")
-            )
-
-        # Add query parameters if present
-        if self.params:
-            url += self._build_query_string()
-
-        return url
+            base = f"{protocol}://{bucket}.{self.endpoint}/"
+        return base + encode_key(key) + self._build_query_string()
 
     def _build_query_string(self):
-        """
-        Build query string from parameters.
-
-        Returns:
-            str: Query string starting with '?' or empty string
-        """
-        if not self.params:
-            return ""
-
-        query_parts = []
-        # Sort params for consistent URLs (important for testing)
-        for param, value in sorted(self.params.items()):
+        parts = []
+        for name, value in sorted(self.params.items()):
+            part = quote(name, safe="")
             if value is not None:
-                query_parts.append("{0}={1}".format(param, value))
-            else:
-                query_parts.append(param)
-
-        return "?" + "&".join(query_parts) if query_parts else ""
+                part += "=" + quote(str(value), safe="")
+            parts.append(part)
+        return "?" + "&".join(parts) if parts else ""
 
     def adapter(self):
-        """
-        Get the HTTP adapter for making requests.
-
-        Returns the requests module by default, but can be overridden
-        for testing with mock adapters.
-
-        Returns:
-            module: The requests module or a mock adapter
-        """
         return requests
 
     def run(self):
-        """
-        Execute the S3 request.
-
-        This method must be implemented by subclasses to define
-        the specific HTTP operation to perform.
-
-        Raises:
-            NotImplementedError: If not implemented by subclass
-        """
         raise NotImplementedError("Subclasses must implement the run() method")
 
     def _make_request(self, method, url, **kwargs):
-        """
-        Make an HTTP request with common S3 settings.
+        # SigV4 uses %20, whereas Requests' default form encoding uses '+'.
+        params = kwargs.pop("params", None)
+        if params:
+            query = urlencode(
+                [(k, v) for k, v in params.items() if v is not None],
+                quote_via=quote,
+            )
+            url += ("&" if "?" in url else "?") + query
 
-        Handles authentication, SSL verification, and error handling
-        that's common to all S3 requests.
-
-        Args:
-            method (str): HTTP method ('GET', 'PUT', 'POST', 'DELETE', 'HEAD')
-            url (str): Request URL
-            **kwargs: Additional arguments to pass to requests
-
-        Returns:
-            Response: The HTTP response object
-
-        Raises:
-            HTTPError: If the request fails
-        """
-        # Ensure we always pass auth and verify
-        kwargs.setdefault("auth", self.auth)
-        kwargs.setdefault("verify", self.verify)
-
-        # Make the request
-        adapter = self.adapter()
-        response = getattr(adapter, method.lower())(url, **kwargs)
-
-        # Raise an exception for HTTP errors
+        # A redirect needs a new signature. Never forward credentials or a body.
+        response = getattr(self.adapter(), method.lower())(
+            url,
+            auth=self.auth,
+            verify=self.verify,
+            timeout=self.timeout,
+            allow_redirects=False,
+            **kwargs,
+        )
+        if 300 <= response.status_code < 400 and response.status_code != 304:
+            raise requests.HTTPError(
+                "S3 redirect refused. Check the endpoint and region.", response=response
+            )
         response.raise_for_status()
-
         return response

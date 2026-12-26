@@ -1,12 +1,9 @@
-# -*- coding: utf-8 -*-
 """
 minis3.signatures.base
 ~~~~~~~~~~~~~~~~~~~~~~
 
 Base class for AWS signature implementations.
 """
-
-from __future__ import absolute_import, division, print_function, unicode_literals
 
 
 class BaseSignature(object):

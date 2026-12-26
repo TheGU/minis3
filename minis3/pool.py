@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 from .connection import Base
@@ -12,9 +9,15 @@ class Pool(Base):
         access_key,
         secret_key,
         default_bucket=None,
-        tls=False,
+        tls=True,
         endpoint="s3.amazonaws.com",
         size=5,
+        session_token=None,
+        region=None,
+        verify=True,
+        signature_version="s3v4",
+        path_style=False,
+        timeout=(5, 60),
     ):
         """
         Create a new pool.
@@ -26,10 +29,12 @@ class Pool(Base):
               inside this pool won't have to specify
                                 the bucket every time.
             - tls               (Optional) Make the requests using secure
-              connection (Defaults to False)
+              connection (Defaults to True)
             - endpoint          (Optional) Sets the s3 endpoint.
             - size              (Optional) The maximum number of worker threads
               to use (Defaults to 5)
+            - session_token     (Optional) AWS session token for temporary
+              credentials (STS).
 
         Notes:
             - The pool uses the concurrent.futures library to implement the
@@ -45,6 +50,12 @@ class Pool(Base):
             tls=tls,
             default_bucket=default_bucket,
             endpoint=endpoint,
+            session_token=session_token,
+            region=region,
+            verify=verify,
+            signature_version=signature_version,
+            path_style=path_style,
+            timeout=timeout,
         )
 
         # Setup the executor

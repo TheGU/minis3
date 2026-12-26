@@ -119,14 +119,14 @@ class TestURLFormats(unittest.TestCase):
         conn = MockConn("localhost:9000", path_style=True)
         request = S3Request(conn)
 
-        # Test key with leading slash (should be stripped)
+        # Test key with a leading slash (part of the key)
         url = request.bucket_url("/path/to/file.txt", "my-bucket")
-        expected = "http://localhost:9000/my-bucket/path/to/file.txt"
+        expected = "http://localhost:9000/my-bucket//path/to/file.txt"
         self.assertEqual(url, expected)
 
-        # Test key with spaces and special chars (will be handled by URL encoding elsewhere)
+        # Test key with spaces and special chars
         url = request.bucket_url("folder/file with spaces.txt", "test-bucket")
-        expected = "http://localhost:9000/test-bucket/folder/file with spaces.txt"
+        expected = "http://localhost:9000/test-bucket/folder/file%20with%20spaces.txt"
         self.assertEqual(url, expected)
 
     def test_query_parameters(self):

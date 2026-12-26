@@ -1,6 +1,2 @@
-# Test runner/testing utils
-nose
-# Mocking library
-flexmock
-# Requests
-requests >= 1.2.0
+# Runtime dependencies are defined in pyproject.toml.
+.

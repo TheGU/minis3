@@ -1,12 +1,7 @@
 import unittest
+from io import BytesIO
 
 from flexmock import flexmock
-
-# Support for python 2/3
-try:
-    from StringIO import StringIO
-except ImportError:
-    from io import StringIO
 
 from minis3 import Connection
 from minis3.request_factory import (
@@ -60,8 +55,12 @@ class TestMultipartUpload(unittest.TestCase):
             ),
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(
-            flexmock(raise_for_status=lambda: None, content=response_content)
+            flexmock(
+                status_code=200, raise_for_status=lambda: None, content=response_content
+            )
         ).once()
 
         response_upload_id = req.run()
@@ -69,7 +68,7 @@ class TestMultipartUpload(unittest.TestCase):
 
     def test_upload_part_from_file_request(self):
         """Test the request to upload a part to a multipart upload"""
-        s = StringIO("dummy")
+        s = BytesIO(b"dummy")
         part_nbr = 1
         req = UploadPartRequest(
             self.conn,
@@ -92,7 +91,11 @@ class TestMultipartUpload(unittest.TestCase):
             data=s,
             auth=self.conn.auth,
             verify=True,
-        ).and_return(flexmock(raise_for_status=lambda: None)).once()
+            timeout=(5, 60),
+            allow_redirects=False,
+        ).and_return(
+            flexmock(status_code=200, raise_for_status=lambda: None, content=b"")
+        ).once()
 
         req.run()
 
@@ -131,7 +134,11 @@ class TestMultipartUpload(unittest.TestCase):
             auth=self.conn.auth,
             data=data,
             verify=True,
-        ).and_return(flexmock(raise_for_status=lambda: None)).once()
+            timeout=(5, 60),
+            allow_redirects=False,
+        ).and_return(
+            flexmock(status_code=200, raise_for_status=lambda: None, content=b"")
+        ).once()
 
         req.run()
 
@@ -147,7 +154,11 @@ class TestMultipartUpload(unittest.TestCase):
             ),
             auth=self.conn.auth,
             verify=True,
-        ).and_return(flexmock(raise_for_status=lambda: None)).once()
+            timeout=(5, 60),
+            allow_redirects=False,
+        ).and_return(
+            flexmock(status_code=200, raise_for_status=lambda: None, content=b"")
+        ).once()
 
         req.run()
 
@@ -204,12 +215,17 @@ class TestMultipartUpload(unittest.TestCase):
         mock = self._mock_adapter(req)
 
         mock.should_receive("get").with_args(
-            "https://{0}.s3.amazonaws.com/?uploads".format(self.test_bucket),
+            "https://{0}.s3.amazonaws.com/?uploads&max-uploads=1000&key-marker=&prefix=&upload-id-marker=".format(
+                self.test_bucket
+            ),
             auth=self.conn.auth,
-            params=my_params,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(
-            flexmock(raise_for_status=lambda: None, content=response_content)
+            flexmock(
+                status_code=200, raise_for_status=lambda: None, content=response_content
+            )
         ).once()
 
         mp_uploads = list(req.run())
@@ -273,14 +289,17 @@ class TestMultipartUpload(unittest.TestCase):
 
         mock = self._mock_adapter(req)
         mock.should_receive("get").with_args(
-            "https://{0}.s3.amazonaws.com/{1}?uploadId={2}".format(
+            "https://{0}.s3.amazonaws.com/{1}?uploadId={2}&max-parts=3&part-number-marker=".format(
                 self.test_bucket, self.test_key, self.uploadId
             ),
             auth=self.conn.auth,
-            params=my_params,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(
-            flexmock(raise_for_status=lambda: None, content=response_content)
+            flexmock(
+                status_code=200, raise_for_status=lambda: None, content=response_content
+            )
         ).once()
 
         parts = list(req.run())

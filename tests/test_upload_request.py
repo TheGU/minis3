@@ -1,17 +1,12 @@
 import sys
 import unittest
 from datetime import timedelta
+from io import BytesIO
 
 from flexmock import flexmock
 
 from minis3 import Connection
 from minis3.request_factory import UploadRequest
-
-# Support for python 2/3
-try:
-    from StringIO import StringIO
-except ImportError:
-    from io import StringIO
 
 # Expected headers for the upload request
 # On Windows/local: application/x-zip-compressed
@@ -29,7 +24,7 @@ class TestUploadRequest(unittest.TestCase):
         """
         self.conn = Connection("TEST_ACCESS_KEY", "TEST_SECRET_KEY", tls=True)
 
-        self.dummy_data = StringIO("DUMMY_DATA")
+        self.dummy_data = BytesIO(b"DUMMY_DATA")
 
     def _mock_adapter(self, request):
         """
@@ -58,6 +53,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -67,7 +64,7 @@ class TestUploadRequest(unittest.TestCase):
         Create a mock response with 'raise_for_status' method
         """
 
-        return flexmock(raise_for_status=lambda: None)
+        return flexmock(status_code=200, raise_for_status=lambda: None, content=b"")
 
     def test_upload_content_type(self):
         """
@@ -91,6 +88,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -115,6 +114,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -144,6 +145,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -167,6 +170,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -195,6 +200,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -226,6 +233,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -252,6 +261,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -283,6 +294,8 @@ class TestUploadRequest(unittest.TestCase):
             data=self.dummy_data,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.operations.object_requests
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -6,20 +5,11 @@ minis3.operations.object_requests
 S3 object-level operations (upload, download, delete, copy, etc.)
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 import datetime
 import mimetypes
 import os
 
-# Python 2/3 compatibility
-try:
-    from urllib import quote
-except ImportError:
-    from urllib.parse import quote
-
-from ..util import LenWrapperStream, stringify
-from . import S3Request
+from . import S3Request, check_embedded_error, encode_key, validate_bucket
 
 
 class GetRequest(S3Request):
@@ -109,8 +99,7 @@ class UploadRequest(S3Request):
             self.fp.seek(0, os.SEEK_SET)
 
         try:
-            # Wrap file for proper length handling
-            data = LenWrapperStream(self.fp)
+            data = self.fp
 
             # Perform the upload
             url = self.bucket_url(self.key, self.bucket)
@@ -192,7 +181,7 @@ class UploadRequest(S3Request):
 
     def _get_total_seconds(self, timedelta_obj):
         """
-        Get total seconds from timedelta (Python 2.6 compatibility).
+        Get total seconds from timedelta.
 
         Args:
             timedelta_obj: datetime.timedelta object
@@ -256,10 +245,10 @@ class CopyRequest(S3Request):
         super(CopyRequest, self).__init__(conn)
 
         # Prepare source and destination paths
-        self.from_key = quote(stringify(from_key.lstrip("/")))
-        self.from_bucket = stringify(from_bucket)
-        self.to_key = stringify(to_key.lstrip("/"))
-        self.to_bucket = stringify(to_bucket)
+        self.from_key = encode_key(from_key)
+        self.from_bucket = validate_bucket(from_bucket)
+        self.to_key = to_key
+        self.to_bucket = to_bucket
         self.metadata = metadata
         self.public = public
 
@@ -272,7 +261,7 @@ class CopyRequest(S3Request):
         """
         headers = self._build_copy_headers()
         url = self.bucket_url(self.to_key, self.to_bucket)
-        return self._make_request("PUT", url, headers=headers)
+        return check_embedded_error(self._make_request("PUT", url, headers=headers))
 
     def _build_copy_headers(self):
         """

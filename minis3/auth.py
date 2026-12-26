@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.auth
 ~~~~~~~~~~~
@@ -7,9 +6,11 @@ Authentication module for S3-compatible services.
 Provides AWS Signature Version 2 and Version 4 support.
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
+from urllib.parse import urlsplit
 
 from requests.auth import AuthBase
+from requests.exceptions import InvalidHeader
+from requests.utils import check_header_validity
 
 from .datetime_utils import get_utc_datetime
 from .signatures import SignatureV2, SignatureV4
@@ -36,11 +37,11 @@ class S3Auth(AuthBase):
     Examples:
         Basic AWS S3 usage:
         >>> auth = S3Auth('AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY')
-        >>> response = requests.get('https://bucket.s3.amazonaws.com/key', auth=auth)
+        >>> response = requests.get('https://bucket.s3.amazonaws.com/key', auth=auth, allow_redirects=False)
 
         MinIO usage:
         >>> auth = S3Auth('minioadmin', 'minioadmin', endpoint='localhost:9000')
-        >>> response = requests.get('http://bucket.localhost:9000/key', auth=auth)
+        >>> response = requests.get('http://bucket.localhost:9000/key', auth=auth, allow_redirects=False)
 
         Legacy Signature Version 2:
         >>> auth = S3Auth('access', 'secret', signature_version='s3')
@@ -52,6 +53,8 @@ class S3Auth(AuthBase):
         secret_key,
         signature_version="s3v4",
         endpoint="s3.amazonaws.com",
+        session_token=None,
+        region=None,
     ):
         """
         Initialize the S3 authenticator.
@@ -61,6 +64,10 @@ class S3Auth(AuthBase):
             secret_key (str): Your S3 secret key
             signature_version (str): 's3v4' for Version 4 (default) or 's3' for Version 2
             endpoint (str): S3 endpoint hostname
+            session_token (str, optional): AWS session token for temporary
+                credentials (STS). When provided, the ``x-amz-security-token``
+                header will be included in every request and signed as part of
+                the canonical headers.
 
         Raises:
             ValueError: If an unsupported signature version is specified
@@ -68,11 +75,21 @@ class S3Auth(AuthBase):
         self.access_key = access_key
         self.secret_key = secret_key
         self.signature_version = signature_version
+        if not endpoint or any(c.isspace() or c in "/?#@\\" for c in endpoint):
+            raise ValueError("Use an S3 endpoint hostname with an optional port")
         self.endpoint = endpoint
+        # Auth hooks add these values after Requests validates caller headers.
+        try:
+            check_header_validity(("Authorization", access_key))
+            if session_token is not None:
+                check_header_validity(("x-amz-security-token", session_token))
+        except InvalidHeader:
+            raise ValueError("Invalid S3 credential header") from None
+        self.session_token = session_token
 
         # Initialize the appropriate signature implementation
         if signature_version == "s3v4":
-            self._signer = SignatureV4(access_key, secret_key, endpoint)
+            self._signer = SignatureV4(access_key, secret_key, endpoint, region)
         elif signature_version == "s3":
             self._signer = SignatureV2(access_key, secret_key, endpoint)
         else:
@@ -111,7 +128,11 @@ class S3Auth(AuthBase):
             request: The request object to prepare
         """
         # Ensure we have a date header
-        if "Date" not in request.headers and "x-amz-date" not in request.headers:
+        if (
+            self.signature_version == "s3"
+            and "Date" not in request.headers
+            and "x-amz-date" not in request.headers
+        ):
             request.headers["Date"] = get_utc_datetime().strftime(
                 "%a, %d %b %Y %H:%M:%S GMT"
             )
@@ -122,14 +143,12 @@ class S3Auth(AuthBase):
 
         # Ensure host header is set correctly
         if "Host" not in request.headers:
-            # Python 2/3 compatibility
-            try:
-                from urlparse import urlparse
-            except ImportError:
-                from urllib.parse import urlparse
-
-            parsed = urlparse(request.url)
+            parsed = urlsplit(request.url)
             request.headers["Host"] = parsed.netloc
+
+        # Add x-amz-security-token for temporary credentials (STS)
+        if self.session_token is not None:
+            request.headers["x-amz-security-token"] = self.session_token
 
     @property
     def region(self):
@@ -145,12 +164,11 @@ class S3Auth(AuthBase):
 
     def __repr__(self):
         """String representation of the authenticator."""
-        return "<S3Auth access_key={0} signature_version={1} endpoint={2}>".format(
-            (
-                self.access_key[:8] + "..."
-                if len(self.access_key) > 8
-                else self.access_key
-            ),
-            self.signature_version,
-            self.endpoint,
-        )
+        parts = [
+            "S3Auth",
+            "signature_version={0}".format(self.signature_version),
+            "endpoint={0}".format(self.endpoint),
+        ]
+        if self.session_token is not None:
+            parts.append("session_token=***")
+        return "<{0}>".format(" ".join(parts))

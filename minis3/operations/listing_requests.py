@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.operations.listing_requests
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -6,21 +5,11 @@ minis3.operations.listing_requests
 S3 listing operations (list objects, list multipart uploads, etc.)
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 import datetime
+from urllib.parse import unquote_plus
 
-# Python 2/3 compatibility for XML parsing
-try:
-    import lxml.etree as ET
+from defusedxml import ElementTree as ET
 
-    XML_PARSER = "lxml"
-except ImportError:
-    import xml.etree.ElementTree as ET
-
-    XML_PARSER = "builtin"
-
-from ..util import stringify
 from . import S3Request
 
 # XML namespace helper
@@ -43,59 +32,33 @@ class ListRequest(S3Request):
     def __init__(self, conn, prefix, bucket):
         super(ListRequest, self).__init__(conn)
 
-        # Handle prefix encoding for Python 2/3 compatibility
-        if prefix and not isinstance(prefix, str):
-            prefix = prefix.encode("utf-8")
-
         self.prefix = prefix
         self.bucket = bucket
 
     def run(self):
-        """
-        Execute the list request.
-
-        Returns:
-            iterator: Iterator over object metadata dictionaries
-        """
         return iter(self)
 
     def __iter__(self):
-        """
-        Iterate over all objects in the bucket with the given prefix.
-
-        Yields:
-            dict: Object metadata with keys: 'key', 'size', 'last_modified',
-                  'etag', 'storage_class'
-        """
-        marker = ""
-        more = True
+        """ListObjectsV2 returns opaque continuation tokens, not key markers."""
+        params = {"list-type": 2, "prefix": self.prefix, "encoding-type": "url"}
         url = self.bucket_url("", self.bucket)
         k = XML_PARSE_STRING.format
-
-        while more:
-            # Make the list request
-            response = self._make_request(
-                "GET",
-                url,
-                params={
-                    "prefix": self.prefix,
-                    "marker": marker,
-                },
-            )
-
-            # Parse XML response
-            root = ET.fromstring(response.content)
-
-            # Extract object information
+        while True:
+            response = self._make_request("GET", url, params=params)
+            root = ET.fromstring(response.content, forbid_dtd=True)
+            encoded = root.findtext(k("EncodingType")) == "url"
             for tag in root.findall(k("Contents")):
-                obj_info = self._extract_object_info(tag, k)
-                if obj_info:
-                    yield obj_info
-                    marker = obj_info["key"]  # Update marker for next page
-
-            # Check if there are more results
-            truncated_element = root.find(k("IsTruncated"))
-            more = truncated_element is not None and truncated_element.text == "true"
+                obj = self._extract_object_info(tag, k)
+                if obj:
+                    if encoded:
+                        obj["key"] = unquote_plus(obj["key"])
+                    yield obj
+            if root.findtext(k("IsTruncated")) != "true":
+                return
+            token = root.findtext(k("NextContinuationToken"))
+            if not token or token == params.get("continuation-token"):
+                raise ValueError("Missing or repeated S3 continuation token")
+            params["continuation-token"] = token
 
     def _extract_object_info(self, tag, k):
         """
@@ -128,8 +91,8 @@ class ListRequest(S3Request):
             return {
                 "key": key_elem.text,
                 "size": int(size_elem.text),
-                "last_modified": datetime.datetime.strptime(
-                    modified_elem.text, "%Y-%m-%dT%H:%M:%S.%fZ"
+                "last_modified": datetime.datetime.fromisoformat(
+                    modified_elem.text.removesuffix("Z")
                 ),
                 "etag": etag_elem.text[1:-1],  # Remove quotes
                 "storage_class": (
@@ -162,7 +125,7 @@ class ListMultipartUploadRequest(S3Request):
         super(ListMultipartUploadRequest, self).__init__(conn, params)
 
         self.conn = conn
-        self.prefix = stringify(prefix)
+        self.prefix = prefix
         self.bucket = bucket
         self.max_uploads = max_uploads
         self.encoding = encoding
@@ -195,7 +158,6 @@ class ListMultipartUploadRequest(S3Request):
                 "GET",
                 url,
                 params={
-                    "uploads": None,
                     "encoding-type": self.encoding,
                     "max-uploads": self.max_uploads,
                     "key-marker": self.key_marker,
@@ -205,7 +167,7 @@ class ListMultipartUploadRequest(S3Request):
             )
 
             # Parse XML response
-            root = ET.fromstring(response.content)
+            root = ET.fromstring(response.content, forbid_dtd=True)
 
             # Extract upload information
             for tag in root.findall(k("Upload")):
@@ -222,10 +184,16 @@ class ListMultipartUploadRequest(S3Request):
                 next_key = root.find(k("NextKeyMarker"))
                 next_upload_id = root.find(k("NextUploadIdMarker"))
 
-                if next_key is not None:
-                    self.key_marker = next_key.text
-                if next_upload_id is not None:
-                    self.upload_id_marker = next_upload_id.text
+                key = next_key.text if next_key is not None else None
+                upload_id = next_upload_id.text if next_upload_id is not None else ""
+                if self.encoding == "url" and key:
+                    key = unquote_plus(key)
+                if not key or (key, upload_id) == (
+                    self.key_marker,
+                    self.upload_id_marker,
+                ):
+                    raise ValueError("Missing or repeated multipart upload marker")
+                self.key_marker, self.upload_id_marker = key, upload_id
 
     def _extract_upload_info(self, tag, k):
         """
@@ -248,7 +216,10 @@ class ListMultipartUploadRequest(S3Request):
             # Import here to avoid circular imports
             from ..multipart_upload import MultipartUpload
 
-            upload = MultipartUpload(self.conn, self.bucket, key_elem.text)
+            key = (
+                unquote_plus(key_elem.text) if self.encoding == "url" else key_elem.text
+            )
+            upload = MultipartUpload(self.conn, self.bucket, key)
             upload.uploadId = upload_id_elem.text
             return upload
 
@@ -310,7 +281,6 @@ class ListPartsRequest(S3Request):
                 "GET",
                 url,
                 params={
-                    "uploadId": self.upload_id,
                     "encoding-type": self.encoding,
                     "max-parts": self.max_parts,
                     "part-number-marker": self.part_number_marker,
@@ -318,7 +288,7 @@ class ListPartsRequest(S3Request):
             )
 
             # Parse XML response
-            root = ET.fromstring(response.content)
+            root = ET.fromstring(response.content, forbid_dtd=True)
 
             # Extract part information
             for tag in root.findall(k("Part")):
@@ -333,8 +303,13 @@ class ListPartsRequest(S3Request):
             if more:
                 # Update marker for next page
                 next_marker = root.find(k("NextPartNumberMarker"))
-                if next_marker is not None:
-                    self.part_number_marker = next_marker.text
+                if (
+                    next_marker is None
+                    or not next_marker.text
+                    or next_marker.text == str(self.part_number_marker)
+                ):
+                    raise ValueError("Missing or repeated multipart part marker")
+                self.part_number_marker = next_marker.text
 
     def _extract_part_info(self, tag, k):
         """

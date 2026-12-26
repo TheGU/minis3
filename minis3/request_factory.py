@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.request_factory
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -8,8 +7,6 @@ Factory module for S3 request objects.
 This module provides a clean interface to all S3 request types,
 organized by functionality and well-documented for easy use.
 """
-
-from __future__ import absolute_import, division, print_function, unicode_literals
 
 # Import all request types
 from .operations import S3Request

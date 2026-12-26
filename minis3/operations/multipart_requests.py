@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 minis3.operations.multipart_requests
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -6,21 +5,12 @@ minis3.operations.multipart_requests
 S3 multipart upload operations.
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 import os
+from xml.etree.ElementTree import Element, SubElement, tostring
 
-# Python 2/3 compatibility for XML parsing
-try:
-    import lxml.etree as ET
+from defusedxml import ElementTree as ET
 
-    XML_PARSER = "lxml"
-except ImportError:
-    import xml.etree.ElementTree as ET
-
-    XML_PARSER = "builtin"
-
-from . import S3Request
+from . import S3Request, check_embedded_error
 
 # XML namespace helper
 XML_PARSE_STRING = "{{http://s3.amazonaws.com/doc/2006-03-01/}}{0}"
@@ -80,7 +70,7 @@ class InitiateMultipartUploadRequest(S3Request):
         """
         try:
             k = XML_PARSE_STRING.format
-            root = ET.fromstring(xml_content)
+            root = ET.fromstring(xml_content, forbid_dtd=True)
             upload_id_elem = root.find(k("UploadId"))
 
             if upload_id_elem is None or not upload_id_elem.text:
@@ -190,7 +180,7 @@ class CompleteUploadRequest(S3Request):
 
         # Send the request
         url = self.bucket_url(self.key, self.bucket)
-        return self._make_request("POST", url, data=xml_data)
+        return check_embedded_error(self._make_request("POST", url, data=xml_data))
 
     def _build_completion_xml(self):
         """
@@ -199,23 +189,14 @@ class CompleteUploadRequest(S3Request):
         Returns:
             str: XML data for the completion request
         """
-        xml_parts = ["<CompleteMultipartUpload>"]
-
+        root = Element("CompleteMultipartUpload")
         for part in self.parts_list:
             if "part_number" not in part or "etag" not in part:
                 raise ValueError("Each part must have 'part_number' and 'etag'")
-
-            xml_parts.extend(
-                [
-                    "<Part>",
-                    "<PartNumber>{0}</PartNumber>".format(part["part_number"]),
-                    "<ETag>{0}</ETag>".format(part["etag"]),
-                    "</Part>",
-                ]
-            )
-
-        xml_parts.append("</CompleteMultipartUpload>")
-        return "".join(xml_parts)
+            item = SubElement(root, "Part")
+            SubElement(item, "PartNumber").text = str(part["part_number"])
+            SubElement(item, "ETag").text = part["etag"]
+        return tostring(root, encoding="unicode")
 
 
 class CancelUploadRequest(S3Request):

@@ -47,7 +47,7 @@ class TestNonUploadRequests(unittest.TestCase):
         # Key with / prefix
         url = r.bucket_url("/test_key", "test_bucket")
         self.assertEqual(
-            url, "http://test_bucket.s3.amazonaws.com/test_key", "Key with / prefix"
+            url, "http://test_bucket.s3.amazonaws.com//test_key", "Key with / prefix"
         )
 
         # Nested key
@@ -81,6 +81,8 @@ class TestNonUploadRequests(unittest.TestCase):
             # 'https://s3.amazonaws.com/bucket/key_to_delete',
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -99,6 +101,8 @@ class TestNonUploadRequests(unittest.TestCase):
             auth=self.conn.auth,
             headers={},
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -131,6 +135,8 @@ class TestNonUploadRequests(unittest.TestCase):
             headers=expected_headers,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -157,6 +163,8 @@ class TestNonUploadRequests(unittest.TestCase):
             headers=expected_headers,
             auth=self.conn.auth,
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(self._mock_response()).once()
 
         r.run()
@@ -166,4 +174,4 @@ class TestNonUploadRequests(unittest.TestCase):
         Create a mock response with 'raise_for_status' method
         """
 
-        return flexmock(raise_for_status=lambda: None)
+        return flexmock(status_code=200, raise_for_status=lambda: None, content=b"")

@@ -1,11 +1,8 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 from .request_factory import InitiateMultipartUploadRequest, UploadPartRequest
 
 
 class MultipartUpload:
-    """An Amazon S3 multipart upload object to be used in a tinys3 environment.
+    """An Amazon S3 multipart upload object to be used with a synchronous Connection.
     Handles data such as:
     - the upload ID (self.uploadId)
     - the bucket (self.bucket)
@@ -15,10 +12,7 @@ class MultipartUpload:
     def __init__(self, conn, bucket, key):
         self.conn = conn
         self.bucket = self.conn.bucket(bucket)
-        if type(key) is not str:
-            self.key = key.encode("utf-8")
-        else:
-            self.key = key
+        self.key = key.decode() if isinstance(key, bytes) else key
         self.uploadId = ""
 
     def initiate(self):
@@ -48,7 +42,7 @@ class MultipartUpload:
         """
         extra_headers = {}
         if length is not None:
-            extra_headers["Content-Length"] = length
+            extra_headers["Content-Length"] = str(length)
         if md5 is not None:
             extra_headers["Content-MD5"] = md5
         # PUT /ObjectName?partNumber=PartNumber&uploadId=UploadId

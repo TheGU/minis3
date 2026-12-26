@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-from __future__ import absolute_import, division, print_function, unicode_literals
+import re
 
 from .auth import S3Auth
 from .operations.bucket_requests import CreateBucketRequest, DeleteBucketRequest
@@ -31,6 +30,9 @@ class Base(object):
         verify=True,
         signature_version="s3v4",
         path_style=False,
+        session_token=None,
+        region=None,
+        timeout=(5, 60),
     ):
         """
         Creates a new S3 connection
@@ -45,12 +47,24 @@ class Base(object):
               connection (Defaults to True)
             - endpoint          (Optional) Sets the s3 endpoint.
             - verify            (Optional) Control SSL/TLS certificate validation.
-              Defaults to True. Set to False for self-signed certificates.
+              Defaults to True. A CA bundle path is also accepted.
             - signature_version (Optional) AWS signature version to use.
               Defaults to 's3v4' (Signature Version 4). Use 's3' for legacy v2.
             - path_style        (Optional) Use path-style URLs instead of virtual
               host-style. Defaults to False (virtual host-style).
-              Set to True for MinIO and other S3-compatible services."""
+              Set to True for MinIO and other S3-compatible services.
+            - session_token     (Optional) AWS session token for temporary
+              credentials (STS). Will be included as the
+              ``x-amz-security-token`` header on every request.
+            - region            (Optional) S3 region for the endpoint and signing.
+            - timeout           (Optional) Requests connect and read timeouts in seconds.
+        """
+        if region is not None and not re.fullmatch(r"[a-z0-9][a-z0-9-]*", region):
+            raise ValueError("Invalid S3 region")
+        if region and region != "us-east-1" and endpoint == "s3.amazonaws.com":
+            suffix = "amazonaws.com.cn" if region.startswith("cn-") else "amazonaws.com"
+            endpoint = f"s3.{region}.{suffix}"
+        self.timeout = timeout
         self.default_bucket = default_bucket
         self.path_style = path_style
         self.auth = S3Auth(
@@ -58,6 +72,8 @@ class Base(object):
             secret_key,
             signature_version=signature_version,
             endpoint=endpoint,
+            session_token=session_token,
+            region=region,
         )
         self.tls = tls
         self.endpoint = endpoint
@@ -78,8 +94,6 @@ class Base(object):
             ValueError if no bucket was provided AND no default bucket was
             defined.
         """
-        if bucket and type(bucket) is not str:
-            bucket = bucket.encode("utf-8")
         b = bucket or self.default_bucket
         # If we don't have a bucket, raise an exception
         if not b:
@@ -87,7 +101,7 @@ class Base(object):
                 "You must specify a bucket in your request or set"
                 "the default_bucket for the connection"
             )
-        return b
+        return b.decode("utf-8") if isinstance(b, bytes) else b
 
     def get(self, key, bucket=None, headers=None):
         """
@@ -150,6 +164,7 @@ class Base(object):
         headers=None,
         rewind=True,
         close=False,
+        checksum_algorithm=None,
     ):
         """
         Upload a file and store it under a key
@@ -170,19 +185,21 @@ class Base(object):
                             year. Defaults to no caching
 
             - content_type  (Optional) Explicitly sets the Content-Type header.
-              if not specified, tinys3 will try to guess the right content type
+              if not specified, minis3 will try to guess the right content type
               for the file (using the mimetypes lib)
 
-            - public        (Optional) If set to true, tinys3 will set the file
-              to be publicly available using the acl headers. Defaults to True.
+            - public        (Optional) If set to true, minis3 will set the file
+              to be publicly available using the acl headers. Defaults to False.
 
             - headers       (Optional) Allows you to specify extra headers for
               the request using a dict.
 
-            - rewind        (Optional) If true, tinys3 will seek the file like
+            - rewind        (Optional) If true, minis3 will seek the file like
               object to the beginning before uploading. Defaults to True.
 
-            - Close         (Optional) If true, tinys3 will close the file like
+            - checksum_algorithm (Optional) Set to SHA256 to store a checksum with SigV4.
+
+            - close         (Optional) If true, minis3 will close the file like
               object after the upload was complete
 
         Returns:
@@ -202,6 +219,13 @@ class Base(object):
         There are more usage examples in the readme file.
 
         """
+        if checksum_algorithm is not None:
+            if checksum_algorithm != "SHA256" or self.auth.signature_version != "s3v4":
+                raise ValueError("Use SHA256 checksums with Signature Version 4")
+            headers = {
+                **(headers or {}),
+                "x-amz-sdk-checksum-algorithm": checksum_algorithm,
+            }
         r = UploadRequest(
             self,
             key,
@@ -228,12 +252,12 @@ class Base(object):
             - from_bucket   The source bucket
             - to_key        The target key
             - to_bucket     (Optional) The target bucket, if not specified,
-              tinys3 will use the `from_bucket`
+              minis3 will use the `from_bucket`
             - metadata      (Optional) Allows an override of the new key's
-              metadata. if not defined, tinys3 will copy the source key's
+              metadata. if not defined, minis3 will copy the source key's
               metadata.
             - public        (Optional) Same as upload, should the new key be
-              publicly accessible? Default to True.
+              publicly accessible? Default to False.
 
         Returns:
             - A response object from the requests lib or a future that wraps
@@ -266,7 +290,7 @@ class Base(object):
             - key           The key to update
             - metadata      (Optional) The metadata dict to set for the key
             - public        (Optional) Same as upload, should the key be
-              publicly accessible? Default to True.
+              publicly accessible? Default to False.
 
         Returns:
             - A response object from the requests lib or a future that wraps
@@ -353,7 +377,7 @@ class Base(object):
         return self.run(r)
 
     def head_object(self, key, bucket=None, headers=None):
-        r = HeadRequest(self, self.bucket(bucket), key)
+        r = HeadRequest(self, self.bucket(bucket), key, headers=headers)
         return self.run(r)
 
     def list_multipart_uploads(

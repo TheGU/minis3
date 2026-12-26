@@ -2,182 +2,79 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [ main ]
-    tags:
-      - 'v*.*.*'
+    branches: [main]
+    tags: ['v*.*.*']
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   unit-tests:
-    name: Unit Tests
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12']
-    
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e .
-        pip install -r requirements-test.txt
-    
-    - name: Run unit tests
-      run: |
-        pytest --cov=minis3 tests/ -m "not live" -v
-      # pytest --cov=minis3 --cov-report=xml tests/ -m "not live" -v
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . -r requirements-test.txt
+          python -m pip check
+          python -m pytest --cov=minis3 -m 'not live' tests/
+      - name: Test against single-node Garage
+        if: matrix.python-version == '3.12'
+        run: scripts/test-s3.sh --cov=minis3
 
-    # - name: Upload coverage to Codecov
-    #   uses: codecov/codecov-action@v4
-    #   env:
-    #     CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    #   with:
-    #     files: ./coverage.xml
-    #     flags: unittests,python-${{ matrix.python-version }}
-
-  unit-tests-27:
-    name: Unit Tests (Python 2.7)
+  checks:
     runs-on: ubuntu-latest
-    container: coatldev/six:latest
-    strategy:
-      matrix:
-        python-version: ['2.7']
-    
     steps:
-    - name: Checkout repo
-      uses: actions/checkout@v4
-    
-    - name: Install dependencies
-      run: |
-        python2 --version
-        python2 -m pip install --upgrade pip
-        python2 -m pip install -e .
-        python2 -m pip install tox
-        python2 -m pip install -r requirements-test.txt
-    
-    - name: Run unit tests
-      run: |
-        python2 -m pytest --cov=minis3 tests/ -m "not live" -v
-      # python2 -m pytest --cov=minis3 --cov-report=xml tests/ -m "not live" -v
-
-    # - name: Upload coverage to Codecov
-    #   uses: codecov/codecov-action@v4
-    #   env:
-    #     CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    #   with:
-    #     files: ./coverage.xml
-    #     flags: unittests,python-2.7
-
-  integration-tests:
-    name: Live Integration Tests
-    runs-on: ubuntu-latest
-    
-    steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python 3.12
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e .
-        pip install -r requirements-test.txt
-    
-    - name: Start MinIO service
-      run: |
-        docker compose up -d
-        
-    - name: Wait for MinIO to be ready
-      run: |
-        timeout 60 bash -c 'until curl -f http://localhost:9000/minio/health/live; do echo "Waiting for MinIO..."; sleep 2; done'
-    
-    - name: Run integration tests
-      env:
-        MINIO_ENDPOINT: localhost:9000
-        MINIO_ACCESS_KEY: minioadmin
-        MINIO_SECRET_KEY: minioadmin
-      run: |
-        pytest --cov=minis3 tests/ -m live -v
-      #  pytest --cov=minis3 --cov-report=xml tests/ -m live -v
-    
-    # - name: Upload coverage to Codecov
-    #   uses: codecov/codecov-action@v4
-    #   env:
-    #     CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    #   with:
-    #     files: ./coverage.xml
-    #     flags: integrationtests
-
-    - name: Cleanup services
-      if: always()
-      run: |
-        docker compose down -v
-
-  code-quality:
-    name: Code Quality
-    runs-on: ubuntu-latest
-    
-    steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python 3.12
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install flake8 black isort
-    
-    - name: Run flake8
-      run: |
-        flake8 minis3/ --count --select=E9,F63,F7,F82 --show-source --statistics
-        flake8 minis3/ --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-    
-    # - name: Check import sorting
-    #   run: |
-    #     isort --check-only --diff minis3/
-    
-    - name: Check code formatting  
-      run: |
-        black --check --diff minis3/
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install development tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e . -r requirements-test.txt build pip-audit black flake8 'setuptools>=84.1'
+      - name: Audit all resolved dependencies including transitive packages
+        run: |
+          python -m pip list --format=freeze --exclude minis3 > "$RUNNER_TEMP/installed.txt"
+          pip-audit --strict --disable-pip --no-deps -r "$RUNNER_TEMP/installed.txt"
+      - run: |
+          flake8 minis3/ --count --select=E9,F63,F7,F82 --show-source --statistics
+          black --check --diff minis3/
+      - name: Verify the wheel outside the source checkout
+        run: |
+          python -m build
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/python" -m pip install dist/*.whl
+          "$RUNNER_TEMP/smoke/bin/python" -I -c 'from minis3 import Connection, Pool, MultipartUpload; assert Connection("test", "test").auth.region == "us-east-1"'
 
   publish:
-    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [unit-tests, checks]
     runs-on: ubuntu-latest
-    needs: [unit-tests, unit-tests-27, integration-tests, code-quality]
-    if: startsWith(github.ref, 'refs/tags')
-
     environment: pypi
-
     permissions:
+      contents: read
       id-token: write
-
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-
-    - name: Install build dependencies
-      run: python -m pip install --upgrade build
-
-    - name: Build package
-      run: python -m build
-
-    - name: Publish package to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

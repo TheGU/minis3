@@ -7,11 +7,6 @@ from minis3.signatures.base import BaseSignature
 from minis3.util import LenWrapperStream
 from io import BytesIO
 
-try:
-    # Python 2 compatibility
-    text_type = eval('basestring')
-except NameError:
-    text_type = str
 
 class TestErrorBranches(unittest.TestCase):
     def test_auth_unsupported_signature(self):
@@ -52,33 +47,11 @@ class TestErrorBranches(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             base.sign_request(None)
 
-    def test_datetime_utils_all_branches(self):
-        import sys as _sys
-        from minis3 import datetime_utils
-        # Test <3.12 branch
-        orig_version = _sys.version_info
-        class FakeVersion:
-            def __ge__(self, other): return False
-        _sys.version_info = FakeVersion()
-        try:
-            dt = datetime_utils.get_utc_datetime()
-            self.assertIsNotNone(dt)
-        finally:
-            _sys.version_info = orig_version
-        # Test >=3.12 branch with ImportError
-        if orig_version >= (3, 12):
-            import builtins
-            orig_import = builtins.__import__
-            def fake_import(name, *args, **kwargs):
-                if name == 'datetime' and 'timezone' in args[0]:
-                    raise ImportError
-                return orig_import(name, *args, **kwargs)
-            builtins.__import__ = fake_import
-            try:
-                dt = datetime_utils.get_utc_datetime()
-                self.assertIsNotNone(dt)
-            finally:
-                builtins.__import__ = orig_import
+    def test_datetime_is_utc(self):
+        from datetime import UTC
+        from minis3.datetime_utils import get_utc_datetime
+
+        self.assertIs(get_utc_datetime().tzinfo, UTC)
 
     def test_lenwrapperstream_all_methods(self):
         b = BytesIO(b"abc")
@@ -102,7 +75,6 @@ class TestErrorBranches(unittest.TestCase):
         w = LenWrapperStream(b)
         # __eq__ fallback
         self.assertTrue(w == b)
-        # __ne__ fallback: Python 2 needs explicit __ne__
         self.assertFalse(w != b)
         # __repr__
         self.assertIn('BytesIO', repr(w))
@@ -126,17 +98,11 @@ class TestErrorBranches(unittest.TestCase):
             endpoint = "localhost:9000"
             verify = True
         req = ListRequest(DummyConn(), "prefix", "bucket")
-        # Simulate ValueError in _extract_object_info
-        class Tag:
-            text = 'bad'
-        def k(x): return x
-        # Patch int to raise ValueError
-        orig_int = __builtins__['int']
-        __builtins__['int'] = lambda x: (_ for _ in ()).throw(ValueError())
-        try:
-            self.assertIsNone(req._extract_object_info(Tag(), k))
-        finally:
-            __builtins__['int'] = orig_int
+        from xml.etree.ElementTree import fromstring
+        tag = fromstring("<Contents><Key>one</Key><Size>invalid</Size>"
+                         "<LastModified>2025-01-01T00:00:00Z</LastModified>"
+                         "<ETag>etag</ETag></Contents>")
+        self.assertIsNone(req._extract_object_info(tag, lambda x: x))
 
     def test_multipartupload_init_and_key_encoding(self):
         class DummyConn:
@@ -147,7 +113,7 @@ class TestErrorBranches(unittest.TestCase):
             endpoint = "localhost:9000"
             verify = True
         mu = __import__('minis3.multipart_upload', fromlist=['MultipartUpload']).MultipartUpload(DummyConn(), 'bucket', 'key')
-        self.assertIsInstance(mu.key, text_type)
+        self.assertIsInstance(mu.key, str)
 
     def test_multipartupload_complete_upload_empty_parts(self):
         from minis3.multipart_upload import MultipartUpload
@@ -232,8 +198,8 @@ class TestErrorBranches(unittest.TestCase):
         from minis3.connection import Connection
         conn = Connection("a", "b", endpoint="localhost:9000", tls=False)
         # Should coerce bytes to str
-        self.assertIsInstance(conn.bucket("bucket"), text_type)
-        self.assertIsInstance(conn.bucket(u"bucket"), text_type)
+        self.assertIsInstance(conn.bucket("bucket"), str)
+        self.assertIsInstance(conn.bucket(b"bucket"), str)
 
     def test_s3auth_repr_and_region(self):
         from minis3.auth import S3Auth
@@ -241,7 +207,7 @@ class TestErrorBranches(unittest.TestCase):
         r = repr(auth)
         self.assertIn('S3Auth', r)
         region = auth.region
-        self.assertIsInstance(region, text_type)
+        self.assertIsInstance(region, str)
 
     def test_connection_handle_request_not_implemented(self):
         from minis3.connection import Base

@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
 """
 Bucket management operations for minis3.
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
+from xml.etree.ElementTree import Element, SubElement, tostring
 
 from . import S3Request
 
@@ -31,9 +30,16 @@ class CreateBucketRequest(S3Request):
         # Create URL for bucket creation (path-style)
         url = self.bucket_url("", self.bucket_name)
 
-        # Make the PUT request to create the bucket
-        response = self._make_request("PUT", url, data=b"")
-        return response
+        data = b""
+        region = getattr(self.auth, "region", "us-east-1")
+        if region != "us-east-1":
+            config = Element(
+                "CreateBucketConfiguration",
+                xmlns="http://s3.amazonaws.com/doc/2006-03-01/",
+            )
+            SubElement(config, "LocationConstraint").text = region
+            data = tostring(config, encoding="utf-8")
+        return self._make_request("PUT", url, data=data)
 
 
 class DeleteBucketRequest(S3Request):

@@ -53,28 +53,30 @@ class TestNonUploadRequests(unittest.TestCase):
         },
     ]
 
-    def setup_adapter(self, marker, files, truncated):
+    def setup_adapter(self, token, files, truncated):
         self.adapter.should_receive("get").with_args(
-            "https://bucket.s3.amazonaws.com/",
+            "https://bucket.s3.amazonaws.com/?list-type=2&prefix=prefix&encoding-type=url"
+            + ("&continuation-token=opaque%2B%2F%3D" if token else ""),
             # 'https://s3.amazonaws.com/bucket/',
             auth=self.conn.auth,
-            params={"prefix": "prefix", "marker": marker},
             verify=True,
+            timeout=(5, 60),
+            allow_redirects=False,
         ).and_return(
             flexmock(
+                status_code=200,
                 raise_for_status=lambda: None,
                 content="""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
                     <Name>bucket</Name>
                     <Prefix>prefix</Prefix>
-                    <Marker>{0}</Marker>
+                    <NextContinuationToken>opaque+/=</NextContinuationToken>
                     <MaxKeys>1000</MaxKeys>
-                    <IsTruncated>{1}</IsTruncated>
-                    {2}
+                    <IsTruncated>{0}</IsTruncated>
+                    {1}
                 </ListBucketResult>
             """.format(
-                    marker,
                     "true" if truncated else "false",
                     files,
                 )
@@ -96,6 +98,6 @@ class TestNonUploadRequests(unittest.TestCase):
         """
 
         self.setup_adapter("", self.files[0], True)
-        self.setup_adapter("prefix/file1", self.files[1], False)
+        self.setup_adapter("opaque+/=", self.files[1], False)
 
         self.assertEqual(list(self.r.run()), self.parsed_files)

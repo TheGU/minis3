@@ -3,81 +3,18 @@
 Test public parameter functionality for uploads.
 """
 
-from __future__ import absolute_import, division, print_function, unicode_literals
-
 from io import BytesIO
 
 import pytest
-
-from minis3 import Connection
 
 
 @pytest.mark.live
 class TestPublicParameter:
     """Test the public parameter in upload operations."""
 
-    @pytest.fixture(scope="class")
-    def minio_connection(self):
-        """Create a connection to the local MinIO instance."""
-        import os
-        import time
-
-        endpoint = os.environ.get("MINIO_ENDPOINT", "localhost:9000")
-        access_key = os.environ.get("MINIO_ACCESS_KEY", "minioadmin")
-        secret_key = os.environ.get("MINIO_SECRET_KEY", "minioadmin")
-
-        conn = Connection(
-            access_key=access_key,
-            secret_key=secret_key,
-            endpoint=endpoint,
-            tls=False,
-            verify=False,
-            signature_version="s3v4",
-            path_style=True,
-        )
-
-        time.sleep(1)
-        return conn
-
-    @pytest.fixture
-    def test_bucket_name(self, minio_connection):
-        """Generate a unique test bucket name and create the bucket."""
-        import uuid
-
-        bucket_name = "test-public-{0}".format(str(uuid.uuid4()).replace("-", ""))
-
-        try:
-            response = minio_connection.create_bucket(bucket_name)
-            if response.status_code in [200, 409]:
-                yield bucket_name
-
-                # Teardown
-                try:
-                    # Clean up any remaining objects
-                    objects = list(minio_connection.list("", bucket=bucket_name))
-                    for obj in objects:
-                        try:
-                            minio_connection.delete(obj["key"], bucket=bucket_name)
-                        except Exception:
-                            pass
-                    # Delete the bucket
-                    minio_connection.delete_bucket(bucket_name)
-                except Exception as e:
-                    print(
-                        "Warning: Could not clean up test bucket {0}: {1}".format(
-                            bucket_name, e
-                        )
-                    )
-            else:
-                pytest.skip("Could not create test bucket: {0}".format(bucket_name))
-        except Exception as e:
-            pytest.skip(
-                "Could not create test bucket: {0} (error: {1})".format(bucket_name, e)
-            )
-
-    def test_upload_default_public_false(self, minio_connection, test_bucket_name):
+    def test_upload_default_public_false(self, s3_connection, test_bucket_name):
         """Test that uploads default to public=False."""
-        conn = minio_connection
+        conn = s3_connection
         bucket_name = test_bucket_name
         test_key = "test-default-public.txt"
         test_content = b"Test content for default public setting"
@@ -103,9 +40,9 @@ class TestPublicParameter:
             except Exception:
                 pass
 
-    def test_upload_explicit_public_false(self, minio_connection, test_bucket_name):
+    def test_upload_explicit_public_false(self, s3_connection, test_bucket_name):
         """Test upload with explicit public=False."""
-        conn = minio_connection
+        conn = s3_connection
         bucket_name = test_bucket_name
         test_key = "test-explicit-private.txt"
         test_content = b"Test content for explicit private setting"
@@ -130,9 +67,9 @@ class TestPublicParameter:
             except Exception:
                 pass
 
-    def test_upload_explicit_public_true(self, minio_connection, test_bucket_name):
+    def test_upload_explicit_public_true(self, s3_connection, test_bucket_name):
         """Test upload with explicit public=True."""
-        conn = minio_connection
+        conn = s3_connection
         bucket_name = test_bucket_name
         test_key = "test-explicit-public.txt"
         test_content = b"Test content for explicit public setting"
@@ -158,9 +95,9 @@ class TestPublicParameter:
             except Exception:
                 pass
 
-    def test_copy_with_public_parameter(self, minio_connection, test_bucket_name):
+    def test_copy_with_public_parameter(self, s3_connection, test_bucket_name):
         """Test copy operation with public parameter."""
-        conn = minio_connection
+        conn = s3_connection
         bucket_name = test_bucket_name
         source_key = "test-copy-source.txt"
         dest_key = "test-copy-dest.txt"
@@ -187,9 +124,9 @@ class TestPublicParameter:
 
             assert source_download.status_code == 200, "Source file should exist"
             assert dest_download.status_code == 200, "Destination file should exist"
-            assert source_download.content == dest_download.content, (
-                "Files should have same content"
-            )
+            assert (
+                source_download.content == dest_download.content
+            ), "Files should have same content"
 
         finally:
             # Clean up
